@@ -4179,11 +4179,18 @@ pub fn command_summary(name: &str) -> Option<&'static str> {
         .map(|idx| SUMMARIES[idx].1)
 }
 
+/// Project and distribution actions that are supplied outside the WebOS workspace.
+pub(crate) fn hidden_workspace_action(verb: &str) -> bool {
+    matches!(verb, "DONATE" | "WEBVERSION" | "REPORT" | "FEEDBACK" | "CHECKFORUPDATES")
+        && crate::io::host_bridge::is_workspace_mode()
+}
+
 /// All registered command names, including aliases.
 pub fn all_registered_command_names() -> Vec<&'static str> {
     inventory::iter::<CommandRegistration>
         .into_iter()
         .flat_map(|r| r.names.iter().copied())
+        .filter(|name| !hidden_workspace_action(name))
         .collect()
 }
 

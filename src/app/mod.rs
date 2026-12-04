@@ -4110,16 +4110,20 @@ impl OpenCADStudio {
             Task::done(Message::PollWebFonts),
             Task::done(Message::ApplyWebFont(primary_font)),
         ]);
-        // Web can't reach the Patreon API directly (CORS); fetch the CI-built
-        // supporters.json served on the same origin instead.
-        let patrons = Task::perform(crate::patreon::fetch_patrons_web(), Message::PatronsFetched);
-        s.videos_loading = true;
-        let videos = Task::perform(crate::videos::fetch_playlist_web(), Message::VideosFetched);
-        s.discussions_loading = true;
-        let discussions = Task::perform(
-            crate::discussions::fetch_discussions_web(),
-            Message::DiscussionsFetched,
-        );
+        let (patrons, videos, discussions) = if crate::io::host_bridge::is_workspace_mode() {
+            (Task::none(), Task::none(), Task::none())
+        } else {
+            s.videos_loading = true;
+            s.discussions_loading = true;
+            (
+                Task::perform(crate::patreon::fetch_patrons_web(), Message::PatronsFetched),
+                Task::perform(crate::videos::fetch_playlist_web(), Message::VideosFetched),
+                Task::perform(
+                    crate::discussions::fetch_discussions_web(),
+                    Message::DiscussionsFetched,
+                ),
+            )
+        };
         let thumbs_fetch = if embed_mode {
             Task::none()
         } else {

@@ -1164,26 +1164,32 @@ pub fn view_web_notice<'a>() -> Element<'a, Message> {
         ..Default::default()
     });
 
-    let notice = container(
-        column![
-            icon,
-            text(t!("Plugins are available in the desktop app"))
-                .size(20)
-                .width(Length::Fit)
-                .align_x(iced::alignment::Horizontal::Center),
+    let body = column![
+        icon,
+        text(t!("Plugins are available in the desktop app"))
+            .size(20)
+            .width(Length::Fit)
+            .align_x(iced::alignment::Horizontal::Center),
+    ];
+    let body = if crate::io::host_bridge::is_workspace_mode() {
+        body
+    } else {
+        body.push(
             text(t!(
                 "Open CAD Studio plugins are native packages and cannot run inside a browser. Download the desktop app to browse, install, and use plugins."
             ))
             .size(13)
             .width(Length::Fit)
             .align_x(iced::alignment::Horizontal::Center)
-            .style(muted_style),
-            Space::new().height(4),
-            download,
-        ]
-        .spacing(10)
-        .align_x(iced::alignment::Horizontal::Center)
-        .width(Length::Fit),
+            .style(muted_style)
+        )
+        .push(Space::new().height(4))
+        .push(download)
+    };
+    let notice = container(
+        body.spacing(10)
+            .align_x(iced::alignment::Horizontal::Center)
+            .width(Length::Fit),
     )
     .width(Length::Fit.max(380.0));
 

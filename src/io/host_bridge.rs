@@ -419,6 +419,11 @@ mod web {
 #[cfg(target_arch = "wasm32")]
 pub use web::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub const fn is_workspace_mode() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

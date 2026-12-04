@@ -373,6 +373,11 @@ impl OpenCADStudio {
         };
         let resolved = self.resolve_alias(cmd);
         let cmd = resolved.as_deref().unwrap_or(cmd);
+        let verb = cmd.trim_start_matches(['_', '.']).split_whitespace().next().unwrap_or("");
+        if crate::command::hidden_workspace_action(verb) {
+            self.command_line.push_error(crate::tf!("Unknown command: {cmd}").as_ref());
+            return Some(Task::none());
+        }
         if let Some(task) = self.dispatch_anno_scaling(cmd, i) {
             return Some(task);
         }

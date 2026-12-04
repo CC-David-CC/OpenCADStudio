@@ -1047,6 +1047,7 @@ fn rows(
 ) -> Vec<Row> {
     entries
         .iter()
+        .filter(|item| !matches!(item, Cmd(_, verb, _) if crate::command::hidden_workspace_action(verb)))
         .map(|entry_def| match *entry_def {
             Cmd(label, command, shortcut) => {
                 // A command's aliases follow its shortcut; not those of a

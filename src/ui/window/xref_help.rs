@@ -47,11 +47,16 @@ pub fn view_window(sizing: crate::ui::modal::ModalSizing) -> Element<'static, Me
         true,
     );
     let close_button = dialog_button(crate::t!("Close"), Message::CloseModal, false);
-    let action_row: Element<'static, Message> =
-        row![Space::new().width(Fill), report_button, close_button,]
-            .spacing(8)
-            .align_y(iced::Center)
-            .into();
+    let workspace = crate::io::host_bridge::is_workspace_mode();
+    let mut actions = row![Space::new().width(Fill)];
+    if !workspace {
+        actions = actions.push(report_button);
+    }
+    let action_row: Element<'static, Message> = actions
+        .push(close_button)
+        .spacing(8)
+        .align_y(iced::Center)
+        .into();
 
     let content = column![
         text(crate::t!("Reference Manager — Web").into_owned()).size(14),
@@ -61,10 +66,14 @@ pub fn view_window(sizing: crate::ui::modal::ModalSizing) -> Element<'static, Me
         intro,
         list,
         limits,
-        report_hint,
-        Space::new().height(4),
-        action_row,
-    ]
+    ];
+    let content = if workspace {
+        content
+    } else {
+        content.push(report_hint)
+    }
+    .push(Space::new().height(4))
+    .push(action_row)
     .spacing(10)
     .padding(16)
     .width(body_w);

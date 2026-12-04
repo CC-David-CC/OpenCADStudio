@@ -273,6 +273,12 @@ impl OpenCADStudio {
                         .as_ref()
                         .map(|command| command.name().to_string()),
                 };
+                if crate::io::host_bridge::is_workspace_mode() {
+                    let message = topic.as_deref().and_then(crate::command::command_summary)
+                        .unwrap_or("Enter HELP followed by a command to read its description, for example HELP LINE. Use SHORTCUTS to view keyboard shortcuts.");
+                    self.command_line.push_output(message);
+                    return Some(Task::none());
+                }
                 let url = help_url(topic.as_deref());
                 self.command_line
                     .push_info(crate::tf!("Opening help: {}", url).as_ref());

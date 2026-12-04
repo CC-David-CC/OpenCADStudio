@@ -4899,6 +4899,12 @@ fn start_page_content<'a>(
     active: super::StartSection,
     templates: Option<&'a [std::path::PathBuf]>,
 ) -> Element<'a, Message> {
+    let workspace = crate::io::host_bridge::is_workspace_mode();
+    let active = if workspace && active != super::StartSection::Recent {
+        super::StartSection::Welcome
+    } else {
+        active
+    };
     let headline = text("Open CAD Studio")
         .size(crate::ui::style::start_metrics::HEADLINE)
         .style(start_primary_style);
@@ -4951,7 +4957,7 @@ fn start_page_content<'a>(
         .style(|theme: &Theme, status| start_action_shape(button::danger(theme, status)))
     };
 
-    let primary_row = WrapFlow::new(vec![
+    let mut primary_items: Vec<Element<'a, Message>> = vec![
         outline_btn(crate::tr!("start", "new-drawing"), Message::TabNew).into(),
         // The templates beside the default one, then Browse (NEW asks for a
         // .dwt, .dwg or .dxf); straight to NEW when there is no such folder.
@@ -5006,26 +5012,33 @@ fn start_page_content<'a>(
             }
         },
         outline_btn(crate::tr!("start", "open-file"), Message::OpenFile).into(),
-        donate_btn.into(),
-    ])
-    .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
-    .row_h(48.0)
-    .report_natural_width(action_width_out.clone());
-
-    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-    let mut secondary_items: Vec<Element<'a, Message>> = vec![
-        outline_btn(
-            crate::tr!("start", "send-feedback"),
-            Message::RibbonToolClick {
-                tool_id: "REPORT".to_string(),
-                event: crate::modules::ModuleEvent::Command("REPORT".to_string()),
-            },
-        )
-        .into(),
-        outline_btn(crate::tr!("action", "options"), Message::OptionsOpen).into(),
     ];
-    secondary_items
-        .push(outline_btn(crate::tr!("action", "plugins"), Message::PluginManagerOpen).into());
+    if !workspace {
+        primary_items.push(donate_btn.into());
+    }
+    let primary_row = WrapFlow::new(primary_items)
+        .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
+        .row_h(48.0)
+        .report_natural_width(action_width_out.clone());
+
+    let mut secondary_items: Vec<Element<'a, Message>> = Vec::new();
+    if !workspace {
+        secondary_items.push(
+            outline_btn(
+                crate::tr!("start", "send-feedback"),
+                Message::RibbonToolClick {
+                    tool_id: "REPORT".to_string(),
+                    event: crate::modules::ModuleEvent::Command("REPORT".to_string()),
+                },
+            )
+            .into(),
+        );
+    }
+    secondary_items.push(outline_btn(crate::tr!("action", "options"), Message::OptionsOpen).into());
+    if !workspace {
+        secondary_items
+            .push(outline_btn(crate::tr!("action", "plugins"), Message::PluginManagerOpen).into());
+    }
     // The web build is already in the browser, so only the desktop offers a
     // link to the web version.
     #[cfg(not(target_arch = "wasm32"))]
@@ -5043,15 +5056,19 @@ fn start_page_content<'a>(
         );
     }
     #[cfg(target_arch = "wasm32")]
-    secondary_items.push(
-        button(text(crate::t!("OCS Desktop")).size(crate::ui::style::start_metrics::ACTION_TEXT))
+    if !workspace {
+        secondary_items.push(
+            button(
+                text(crate::t!("OCS Desktop")).size(crate::ui::style::start_metrics::ACTION_TEXT),
+            )
             .on_press(Message::OpenUrl(
                 "https://github.com/HakanSeven12/OpenCADStudio/releases/latest".to_string(),
             ))
             .padding(crate::ui::style::start_metrics::ACTION_PAD)
             .style(|theme: &Theme, status| start_action_shape(button::primary(theme, status)))
             .into(),
-    );
+        );
+    }
     let secondary_row = WrapFlow::new(secondary_items)
         .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
         .row_h(44.0)
@@ -5125,12 +5142,17 @@ fn start_page_content<'a>(
         container(primary_row).center_x(Fill),
         Space::new().height(iced::Length::Fixed(crate::ui::style::start_metrics::GAP_L)),
         container(secondary_row).center_x(Fill),
-        Space::new().height(iced::Length::Fixed(crate::ui::style::start_metrics::GAP_L)),
-        container(reddit_btn).center_x(Fill),
-        Space::new().height(iced::Length::Fixed(20.0)),
-        sponsors,
-        Space::new().height(iced::Length::Fixed(52.0)),
-    ]
+    ];
+    let content = if workspace {
+        content
+    } else {
+        content
+            .push(Space::new().height(iced::Length::Fixed(crate::ui::style::start_metrics::GAP_L)))
+            .push(container(reddit_btn).center_x(Fill))
+            .push(Space::new().height(iced::Length::Fixed(20.0)))
+            .push(sponsors)
+    }
+    .push(Space::new().height(iced::Length::Fixed(52.0)))
     .spacing(0)
     .width(Fill)
     .height(Fill);
@@ -5153,7 +5175,7 @@ fn start_page_content<'a>(
     let welcome_wide_min = measured_action_w.max(360.0);
     let avail = (avail_w - 16.0).max(0.0); // minus the page's l/r padding
     let panel_widths = [panel_w; 4];
-    let mut panel_visible = [true, true, true, true];
+    let mut panel_visible = [true, !workspace, !workspace, !workspace];
     let required_width = |visible: &[bool; 4]| {
         let visible_panels = visible.iter().filter(|&&shown| shown).count();
         welcome_wide_min
@@ -5583,29 +5605,31 @@ fn start_page_content<'a>(
                         }
                     })
             };
-            let tab_bar = Row::with_children(vec![
-                tab_btn(
-                    crate::tr!("start", "recent-files"),
-                    super::StartSection::Recent,
-                )
-                .into(),
-                tab_btn(crate::tr!("start", "videos"), super::StartSection::Videos).into(),
-                tab_btn(crate::tr!("start", "welcome"), super::StartSection::Welcome).into(),
-                tab_btn(
+            let mut tabs = Vec::new();
+            let mut add = |label, section| tabs.push(tab_btn(label, section).into());
+            add(
+                crate::tr!("start", "recent-files"),
+                super::StartSection::Recent,
+            );
+            if !workspace {
+                add(crate::tr!("start", "videos"), super::StartSection::Videos);
+            }
+            add(crate::tr!("start", "welcome"), super::StartSection::Welcome);
+            if !workspace {
+                add(
                     crate::tr!("start", "discussions"),
                     super::StartSection::Discussions,
-                )
-                .into(),
-                tab_btn(
+                );
+                add(
                     crate::tr!("start", "supporters"),
                     super::StartSection::Supporters,
-                )
-                .into(),
-            ])
-            .spacing(crate::ui::style::start_metrics::GAP)
-            .align_y(iced::Center)
-            .wrap()
-            .vertical_spacing(0.0);
+                );
+            }
+            let tab_bar = Row::with_children(tabs)
+                .spacing(crate::ui::style::start_metrics::GAP)
+                .align_y(iced::Center)
+                .wrap()
+                .vertical_spacing(0.0);
             let section_body: Element<'a, Message> = match active {
                 super::StartSection::Recent => container(recent)
                     .width(Fill)

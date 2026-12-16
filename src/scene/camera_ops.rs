@@ -1676,6 +1676,14 @@ impl Scene {
             // On a drawing whose geometry reaches far off its plane that guess
             // is far too narrow and the geometry is silently clipped away.
             self.fit_depth_to_saved_extents();
+            if crate::io::host_bridge::is_workspace_mode() {
+                let saved_aspect = self.document.vports.iter()
+                    .find(|v| is_active_vport_name(&v.name))
+                    .map(|vp| vp.aspect_ratio as f32);
+                if let Some(aspect) = saved_aspect {
+                    self.remember_workspace_fit(Some(aspect));
+                }
+            }
         } else {
             self.fit_all();
         }
@@ -2120,6 +2128,7 @@ impl Scene {
             .fit_to_bounds_bordered(min, max, aspect, pixels);
         self.projection_bounds_epoch.set(self.geometry_epoch);
         self.camera_generation += 1;
+        self.remember_workspace_fit(None);
     }
 
     /// Fit model space while including transient locations that affect the

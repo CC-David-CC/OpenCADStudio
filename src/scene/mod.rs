@@ -66,6 +66,7 @@ mod block_definition_handles_tests;
 mod block_solid_fill_tests;
 mod boundary;
 mod camera_ops;
+mod workspace_fit;
 #[cfg(test)]
 mod dwg_edit_after_open_tests;
 #[cfg(test)]
@@ -2783,6 +2784,7 @@ pub struct Scene {
     /// layer into the document layer table, signalling the UI to refresh.
     pub layer_table_dirty: bool,
     pub camera_generation: u64,
+    workspace_fit: Option<workspace_fit::WorkspaceFit>,
     /// Incremented whenever geometry-affecting state changes (entities, selection,
     /// preview wires, layer visibility, layout). The GPU pipeline uses this to
     /// skip re-uploading unchanged geometry buffers every frame.
@@ -3634,6 +3636,7 @@ impl Scene {
             interim_wire: None,
             layer_table_dirty: false,
             camera_generation: 0,
+            workspace_fit: None,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             projection_bounds_epoch: std::cell::Cell::new(0),
             block_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),

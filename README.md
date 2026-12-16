@@ -89,6 +89,8 @@ The project is under active development. Keep backups of important production dr
 
 ## Desktop or web
 
+In [WebOS](web/WEBOS.md), choose **New Drawing** or open a DXF or DWG from **My files**. Use `ZOOMEXTENTS` to fit the drawing before tiling windows. If **Software rendering** appears in the status bar, select it for details. Hardware acceleration is recommended for large drawings.
+
 Use the [web app](https://www.opencadstudio.com) for immediate access with no installation. Drawings are selected through the browser and saved as local downloads.
 
 Use the desktop application for native file associations, file-manager thumbnails, system printing, PDF output, external plugins, command scripts, and headless automation. Release builds are available for Windows, Linux, and Apple Silicon macOS.

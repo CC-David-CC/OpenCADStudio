@@ -18,6 +18,19 @@ when needed. Save again to update the existing file in its current format.
 To select DXF or DWG explicitly, use **Save As** in the editor. Use
 **Open With… → OpenCADStudio** in Files to return to the drawing.
 
+## Tiling and graphics
+
+Use `ZOOMEXTENTS` to keep a single orthographic Model view fitted while
+you resize or tile the window. Zooming or panning by hand keeps the view
+you chose. After editing, enter `ZOOMEXTENTS` again to fit the new geometry.
+A reopened drawing can recover this behavior when its saved view is
+centered on the recorded drawing bounds with a small border. Paper layouts
+and drawings with multiple viewports keep their own scales.
+
+Select **Software rendering** in the status bar for graphics details and
+troubleshooting. The command line also reports software rendering. If no
+renderer is available, the editor shows an alert because it cannot draw.
+
 ## Build
 
 Install Rust with the `wasm32-unknown-unknown` target, Trunk, Python 3, and the `wasm-bindgen-cli` version pinned by `Cargo.lock`. From the source root run:

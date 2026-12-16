@@ -115,6 +115,13 @@ impl OpenCADStudio {
             }
             GpuStatus::Unknown | GpuStatus::Hardware(_) => {}
         }
+        // WebOS keeps the command-line warning and clickable software
+        // status pill. A missing renderer still warrants an immediate alert.
+        if matches!(self.gpu_status, GpuStatus::Software(_))
+            && crate::io::host_bridge::is_workspace_mode()
+        {
+            return;
+        }
         // The popup: once per verdict, unless the user silenced this one.
         let already_queued = self.dialog_open(ModalKind::GpuWarning)
             || self.pending_startup_modals.contains(&ModalKind::GpuWarning);

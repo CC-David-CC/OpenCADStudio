@@ -1,0 +1,40 @@
+# OpenCADStudio in WebOS and browser QCodex 0.179
+
+**20 December 2026 · Isolated review.** The 274-function review includes five OpenCADStudio tools. The signed browser on ksu.codes offered 28 app functions in release `e0108600` and omitted this namespace.
+
+## Draw a panel in millimetres
+
+In Files, a DXF normally opens in CADCraft. Choose **Open With… → OpenCADStudio** to work here. To start from scratch, use **New Drawing** in OpenCADStudio.
+
+1. In the command field, enter `INSUNITS`, then `4`. Confirm each entry with **Enter**. Set millimetres before drawing. Changing insertion units leaves existing geometry at its original size.
+2. Enter `RECTANG`, `#10,10` and `#90,60` separately. Enter `CIRCLE`, `#50,35` and `10`. Use `ZOOMEXTENTS` to fit the drawing.
+3. Try **Ctrl+Z** and **Ctrl+Y**. On a narrow screen, tap **Command or coordinates** and enter `U`, then `REDO`. Use **Esc** to leave an unfinished command.
+4. Use **Save DXF** below a wide drawing or **Save** beside the compact command field for a new DXF. Choose a fresh filename. Close the drawing and reopen it from Files with **Open With…**. Check for millimetres, one closed 80 × 50 polyline and one circle of radius 10.
+
+If another window has changed the file, use **Save As** to preserve both versions. DWG editing uses the manual controls.
+
+## Check the same task with QCodex
+
+> In OpenCADStudio, create a drawing in millimetres. Draw a rectangle from (10, 10) to (90, 60) and a radius 10 circle at (50, 35). Undo and redo the circle. Fit the view and save a new Documents/StudioPanel.dxf. Reopen it in OpenCADStudio and check the units and both shapes.
+
+The [five MCP definitions](../web/workspace-tools.json) use `mcp__opencadstudio`. CADCraft has separate tools and links even where the short names match.
+
+| Function | Scope |
+| --- | --- |
+| `new_drawing` | Start a separate drawing in millimetres. The optional `metric` value can only be true. |
+| `open` | Supply an exact DXF path relative to Files. |
+| `inspect_drawing` | Read insertion units, object count and up to eight entities. Inspect again after manual edits. |
+| `execute` | Use `rectang` with opposite absolute corners, `circle` with center and radius, `zoom` with mode `extents`, or `u` and `redo` for uninterrupted agent edits. |
+| `save` | Give a fresh relative path for a new DXF or copy. Omit the path to update the linked file. |
+
+Finish active commands and return to model space first. A confirmed save ends the link. Check Files after an uncertain save. If the link has expired, start a fresh request for the intended drawing.
+
+## Build and checks
+
+At `54dc67f8`, follow the [WebOS build](../web/WEBOS.md#build) with Rust, the wasm32 target, Trunk, Python and matching wasm-bindgen. Package the editor and worker together with [the workspace host](../web/workspace.mjs), [drawing adapter](../web/workspace-editor.mjs), stylesheet, [shared editor bridge](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/assembly/viewer/craft-chat.mjs), source archive and notices. Keep [QCodex’s descriptor copy](https://github.com/CC-David-CC/webos-qcodex/blob/de18716d6ec49d66dcc00c91184d7ac40e89d58c1914970efd3f06015f979597/opencadstudio-tools.json) identical to the app definitions. Desktop and Files supply the window and storage context.
+
+[Isolated checks](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/docs/browser-qcodex-179-review.md#opencadstudio-measured-dxf-workflow) exercised the measured DXF with Intel UHD 620 hardware and SwiftShader software rendering. Independent DXF inspection confirmed both entities. A separate user circle survived in a copy. A stale save was refused after a replacement with identical bytes.
+
+The [keyboard](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/docs/browser-qcodex-179-review.md#opencadstudio-keyboard-and-save-checks) and [first-launch checks](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/docs/browser-qcodex-179-review.md#first-launch-in-opencadstudio) covered save focus, immediate typing after shortcuts, reopening and 390 px touch emulation at 3× scale. On software rendering, use the status indicator for details. In short landscape windows, recent commands and the navigation cube can obscure the drawing. Wait for history to fade or toggle `NAVVCUBE`.
+
+These tests used scripted calls and temporary storage. Physical phone input, a signed ARM64 conversation with a live model, persistent account writes and billing still need verification.

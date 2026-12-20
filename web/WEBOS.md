@@ -19,7 +19,9 @@ toolbar’s Undo and Redo buttons.
 
 ## Working with QCodex
 
-A signed-in browser session can ask QCodex to start a separate drawing in
+The [browser QCodex 0.179 review](../docs/browser-qcodex-179.md) describes
+the isolated integration and its release status. In that build, a signed-in
+browser session can ask QCodex to start a separate drawing in
 millimetres or open a specific DXF in My files. The OpenCADStudio tools
 can inspect a drawing, create a rectangle from opposite XY corners or a
 circle from a centre and radius, and zoom to fit. For example, ask for

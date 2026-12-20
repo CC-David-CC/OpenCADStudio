@@ -298,7 +298,21 @@ async function mounted(t, {saved = false, guest = false} = {}) {
       }
     },
   });
-  Object.assign(frame, {isConnected:true, closest:() => null, contentWindow, contentDocument:{}, focus:() => run.focused = true});
+  const child = {body:{}, querySelector:selector => selector === 'canvas' ? canvas : null};
+  child.activeElement = child.body;
+  const canvas = {closest:() => null, focus(options) {
+    run.focused = true;
+    run.focusOptions = options;
+    document.activeElement = frame;
+    child.activeElement = canvas;
+  }};
+  // In Chromium, focusing the outer iframe again blurs the active canvas.
+  Object.assign(frame, {isConnected:true, closest:() => null, contentWindow, contentDocument:child, focus() {
+    run.focused = true;
+    document.activeElement = frame;
+    child.activeElement = child.body;
+  }});
+  const buttons = [];
   Object.defineProperty(frame, 'src', {set(value) {
     run.url = value;
     queueMicrotask(() => { emit('ocs:ready'); emitState(); });
@@ -306,9 +320,10 @@ async function mounted(t, {saved = false, guest = false} = {}) {
   globalThis.window = new EventTarget();
   globalThis.location = {origin:'https://synthetic.invalid'};
   globalThis.document = {body:{}, hasFocus:() => true, querySelector:() => null, createElement(tag) {
-    return tag === 'iframe' ? frame : Object.assign(new EventTarget(), {
-      tag, value:'', append() {}, setAttribute() {},
-    });
+    if (tag === 'iframe') return frame;
+    const node = Object.assign(new EventTarget(), {tag, value:'', append() {}, setAttribute() {}});
+    if (tag === 'button') buttons.push(node);
+    return node;
   }};
   globalThis.ResizeObserver = class {observe() {} disconnect() {}};
   const files = {
@@ -358,6 +373,7 @@ async function mounted(t, {saved = false, guest = false} = {}) {
     return bridge.mcp(args, operation.signal);
   }
   return Object.assign(run, {w, bridge, source, stored, apply, actions, emitState, operation,
+    frame, child, canvas, buttons, host,
     focus:app.focus, desktop:host.desktop, savedCount:() => savedCount,
     async manualSave() {
       const prior = w.launchContext;
@@ -446,5 +462,39 @@ for (const [reason, change] of Object.entries({
   await x.manualSave();
   assert.equal(x.focused, undefined);
   x.focus();
+  assert.equal(x.focused, undefined);
+});
+
+integrated('Ctrl+S preserves child canvas focus without focusing either element again', async t => {
+  const x = await mounted(t, {saved:true});
+  document.activeElement = x.frame;
+  x.child.activeElement = x.canvas;
+  await x.manualSave();
+  assert.equal(x.child.activeElement, x.canvas);
+  assert.equal(x.focused, undefined);
+});
+
+integrated('Save DXF returns focus to the editor canvas instead of the iframe body', async t => {
+  const x = await mounted(t, {saved:true});
+  document.activeElement = x.buttons.find(button => button.textContent === 'Save DXF');
+  assert.ok(document.activeElement);
+  await x.manualSave();
+  assert.equal(document.activeElement, x.frame);
+  assert.equal(x.child.activeElement, x.canvas);
+  assert.deepEqual(x.focusOptions, {preventScroll:true});
+});
+
+for (const [reason, change] of Object.entries({
+  'child text field':x => { document.activeElement = x.frame; x.child.activeElement = {}; },
+  'child dialog':x => x.child.querySelector = selector => selector === 'canvas' ? x.canvas : {},
+  'inert canvas':x => x.canvas.closest = () => ({}),
+  'missing canvas':x => x.child.querySelector = () => null,
+  'background desktop':() => document.hasFocus = () => false,
+  'minimized window':x => x.w.minimized = true,
+  'changed owner':x => x.w.ownerSub = 'another-account',
+})) integrated('a pending manual save cannot take focus after ' + reason, async t => {
+  const x = await mounted(t, {saved:true});
+  x.inWrite = () => change(x);
+  await x.manualSave();
   assert.equal(x.focused, undefined);
 });

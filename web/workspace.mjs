@@ -113,11 +113,21 @@ export function mount(host) {
   // a click in the terminal, or a new command draft. Leave that focus alone.
   function focusDrawing() {
     const {desktop, w} = host;
-    if (signal.aborted || desktop.active !== w.id || desktop.current !== w.workspace ||
+    const modal = 'dialog[open],.popup,.popup-backdrop';
+    if (signal.aborted || host.signal?.aborted || desktop.active !== w.id ||
+        desktop.current !== w.workspace || (w.ownerSub != null && w.ownerSub !== owner) ||
         w.minimized || w.rolled || !frame.isConnected || !document.hasFocus() ||
-        frame.closest('[inert],[hidden]') || document.querySelector('dialog[open],.popup,.popup-backdrop')) return;
-    if ([document.body, frame, saveDXF, saveDrawing, run, cancel].includes(document.activeElement))
-      frame.focus({preventScroll:true});
+        frame.closest('[inert],[hidden]') || document.querySelector(modal) ||
+        ![document.body, frame, saveDXF, saveDrawing, run, cancel].includes(document.activeElement)) return;
+    try { workspace(); } catch { return; }
+    // Refocusing an iframe blurs its active canvas in Chromium. Leave an
+    // active child control alone, or return from our toolbar to the canvas.
+    const editor = frame.contentDocument;
+    const canvas = editor?.querySelector('canvas');
+    if (!canvas || canvas.closest('[inert],[hidden]') || editor.querySelector(modal)) return;
+    const active = editor.activeElement;
+    if (active && active !== editor.body && (active !== canvas || document.activeElement === frame)) return;
+    canvas.focus({preventScroll:true});
   }
 
   function report(message) {

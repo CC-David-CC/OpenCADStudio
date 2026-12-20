@@ -1,0 +1,122 @@
+[
+  {
+    "description": "Edit the linked OpenCADStudio drawing. Use rectang with params p1 and p2 (opposite absolute XY corners), circle with center and positive radius, zoom with mode extents, or u and redo for your own last changes. Inspect first after a human edit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": [
+            "rectang",
+            "circle",
+            "zoom",
+            "u",
+            "redo"
+          ]
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "p1": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "p2": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "center": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "radius": {
+              "type": "number"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "extents"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "name": "execute"
+  },
+  {
+    "description": "Read the linked OpenCADStudio drawing and check units, object count and a small sample of geometry before editing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "name": "inspect_drawing"
+  },
+  {
+    "description": "Start a separate blank drawing in millimetres in OpenCADStudio. Use metric true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "metric": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "new_drawing"
+  },
+  {
+    "description": "Open a saved DXF in OpenCADStudio with an exact relative file path such as Documents/Plan.dxf. When locations conflict ask the user and wait.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "name": "open"
+  },
+  {
+    "description": "Save the linked OpenCADStudio drawing as DXF. Give a new relative path for a new drawing or separate copy. Omit path to update its current file. A confirmed save ends the link.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "save"
+  }
+]

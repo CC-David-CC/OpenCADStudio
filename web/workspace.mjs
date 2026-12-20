@@ -33,6 +33,9 @@ export function mount(host) {
   let nextOpen = 0;
   let dirty = false, saving = false, writing = false, transferring = false;
   let picking = false;
+  let refreshBinding, capture, lateSave = false;
+  let lastSaveId = 0;
+  const metric = host.w.opencadstudioNewSettings === JSON.stringify({metric:true});
 
   const element = document.createElement('section');
   element.className = 'window-content opencadstudio-workspace';
@@ -72,12 +75,19 @@ export function mount(host) {
   source.href = new URL('./legal/opencadstudio-browser-source.tar.xz', import.meta.url).href;
   source.download = '';
   source.textContent = 'Source';
-  footer.append(status, source);
+  const saveDXF = document.createElement('button');
+  saveDXF.type = 'button';
+  saveDXF.hidden = true;
+  saveDXF.textContent = 'Save DXF';
+  saveDXF.title = 'Save as DXF in Files. For millimetres, enter INSUNITS and then 4.';
+  footer.append(status, saveDXF, source);
   element.append(style, frame, commands, footer);
 
   let compact = false;
   function updateCommands() {
-    commands.hidden = !compact || typeof activeTab !== 'string' || !tabId.test(activeTab);
+    const active = typeof activeTab === 'string' && tabId.test(activeTab);
+    commands.hidden = !compact || !active;
+    saveDXF.hidden = compact || !active;
   }
   const size = new ResizeObserver(([{contentRect}]) => {
     compact = contentRect.width <= 620 || contentRect.height <= 400;
@@ -99,20 +109,53 @@ export function mount(host) {
     frame.contentWindow?.postMessage({source: 'opencadstudio-host', type, ...fields}, location.origin, transfer);
   }
 
+  // An asynchronous picker or save can finish after a workspace switch,
+  // a click in the terminal, or a new command draft. Leave that focus alone.
+  function focusDrawing() {
+    const {desktop, w} = host;
+    if (signal.aborted || desktop.active !== w.id || desktop.current !== w.workspace ||
+        w.minimized || w.rolled || !frame.isConnected || !document.hasFocus() ||
+        frame.closest('[inert],[hidden]') || document.querySelector('dialog[open],.popup,.popup-backdrop')) return;
+    if ([document.body, frame, saveDXF, saveDrawing, run, cancel].includes(document.activeElement))
+      frame.focus({preventScroll:true});
+  }
+
   function report(message) {
     if (!signal.aborted) status.textContent = message;
+  }
+
+  // Notify only this account's open Files views after a confirmed save.
+  // Their own controllers decide whether the visible folder needs a refresh.
+  function announceSave(file) {
+    if (!file?.acceptedRevision || signal.aborted || host.signal?.aborted ||
+        context.files.temporary || !context.valid() || owner !== host.w.ownerSub ||
+        session !== host.session() || owner !== host.storage.workspaceOwner()) return;
+    const directory = file.path.split('/').slice(0, -1).join('/');
+    for (const other of host.desktop.windows ?? []) {
+      if (other.app !== 'files' || other.ownerSub && other.ownerSub !== owner) continue;
+      const node = host.desktop.root?.querySelector('[data-window="' + other.id + '"]');
+      if ((node?.fileOwner ?? other.ownerSub) !== owner) continue;
+      node?.appView?.element?.dispatchEvent(new CustomEvent('webos-account-folder-changed', {
+        detail:{directory, owner},
+      }));
+    }
   }
 
   function bindActive() {
     workspace();
     const selected = tabs.get(activeTab);
-    if (selected === bound) return;
+    if (selected === bound) {
+      refreshBinding?.();
+      return;
+    }
     host.desktop.updateAccountFileBinding(host.w, {
       owner,
       path: selected?.path ?? null,
       sha256: selected?.sha256 ?? null,
+      ...(selected?.acceptedRevision ? {acceptedRevision:selected.acceptedRevision} : {}),
     });
     bound = selected;
+    refreshBinding?.();
   }
 
   async function pick(foldersOnly = false) {
@@ -126,16 +169,16 @@ export function mount(host) {
     return value == null ? null : workspacePath(value, foldersOnly);
   }
 
-  async function open(path, expected) {
+  async function open(path, expected, pin) {
     if (!extension(path)) throw Error('Choose a DXF or DWG drawing.');
-    const {data, sha256} = await workspace().read(path, {signal});
+    const {data, sha256, acceptedRevision} = await workspace().read(path, {signal});
     workspace();
     if (!revision.test(sha256)) throw Error('Files returned an invalid revision.');
-    if (expected && expected !== sha256) throw Error('The drawing changed in Files. Open its current revision.');
+    if ((expected && expected !== sha256) || (pin && pin !== acceptedRevision)) throw Error('The drawing changed in Files. Open its current revision.');
     const requestId = String(++nextOpen);
     const name = basename(path);
     const buffer = data.slice().buffer;
-    opening = {requestId, path, sha256};
+    opening = {requestId, path, sha256, acceptedRevision};
     report('Opening ' + name + '…');
     send('ocs:open', {name, buffer, requestId, readOnly: false}, [buffer]);
   }
@@ -148,7 +191,7 @@ export function mount(host) {
       if (path != null) await open(path);
     } finally {
       picking = false;
-      if (!signal.aborted) frame.focus();
+      focusDrawing();
     }
   }
 
@@ -183,7 +226,9 @@ export function mount(host) {
     }
     let result;
     try {
-      result = await workspace().write(path, new Uint8Array(buffer), expected, {signal});
+      result = await workspace().write(path, new Uint8Array(buffer), expected, {
+        signal, previousRevision:expected ? previous.acceptedRevision ?? null : null,
+      });
     } catch (error) {
       if (error.status === 409) {
         throw Error(expected ? 'The drawing changed in Files. Use Save As to preserve your edit.' :
@@ -193,11 +238,99 @@ export function mount(host) {
     }
     workspace();
     if (!revision.test(result.sha256)) throw Error('Files did not confirm the save.');
-    tabs.set(tab, {path, sha256: result.sha256});
+    tabs.set(tab, {path, sha256: result.sha256, acceptedRevision:result.acceptedRevision});
     return basename(path);
   }
 
+  // The browser's ordinary save handshake keeps the drawing dirty on
+  // cancellation. The automation API's raw "save" clears it prematurely.
+  // Reserve only the next native save ticket for this exact active tab.
+  async function saveReviewed(path, file, tab, cancel, guard, verify, admit) {
+    const check = () => {
+      guard();
+      workspace();
+      if (cancel.aborted || activeTab !== tab || tabs.get(tab) !== file || writing || picking || opening) {
+        throw Error('The active drawing changed.');
+      }
+    };
+    check();
+    if (busy() || lateSave) throw Error('Wait for the current save.');
+    const waiting = Promise.withResolvers();
+    const stop = () => waiting.reject(Error('Save interrupted.'));
+    const timeout = setTimeout(stop, 30000);
+    let receipt;
+    capture = {tab, waiting, next:lastSaveId + 1};
+    cancel.addEventListener('abort', stop, {once:true});
+    try {
+      send('ocs:request-save', {format:'dxf'});
+      receipt = await waiting.promise;
+      check();
+      if (!saving || receipt.format !== 'dxf' || receipt.tabId !== tab || !receipt.saveAs ||
+          !(receipt.buffer instanceof ArrayBuffer) || !receipt.buffer.byteLength) throw Error('Invalid drawing.');
+      const data = new Uint8Array(receipt.buffer);
+      const hash = await crypto.subtle.digest('SHA-256', data);
+      check();
+      const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (file) {
+        const latest = await workspace().version(file.path, {signal:cancel});
+        check();
+        if (latest.sha256 !== file.sha256 || latest.acceptedRevision !== file.acceptedRevision)
+          throw Error('The source drawing changed in Files.');
+      }
+      await verify();
+      check();
+      const prior = file?.path === path ? file : null;
+      admit();
+      const result = await workspace().write(path, data, prior?.sha256 ?? null, {
+        signal:cancel, previousRevision:prior?.acceptedRevision ?? null,
+      });
+      check();
+      const latest = await workspace().version(path, {signal:cancel});
+      check();
+      if (result.sha256 !== digest || latest.sha256 !== digest || !result.acceptedRevision ||
+          latest.acceptedRevision !== result.acceptedRevision)
+        throw Error('Check the drawing in Files.');
+      await verify();
+      check();
+      send('ocs:saved', {saveId:receipt.saveId, ok:true, name:basename(path)});
+      receipt = null;
+      const deadline = performance.now() + 5000;
+      while (saving) {
+        if (performance.now() >= deadline) throw Error('The drawing did not confirm the save.');
+        await new Promise(resolve => setTimeout(resolve, 16));
+        check();
+      }
+      await verify(true);
+      check();
+      tabs.set(tab, {path, sha256:digest, acceptedRevision:result.acceptedRevision});
+      bindActive();
+      announceSave(tabs.get(tab));
+      report('Saved ' + basename(path) + ' in Files.');
+    } finally {
+      clearTimeout(timeout);
+      cancel.removeEventListener('abort', stop);
+      if (!capture.received) lateSave = true;
+      capture = null;
+      if (receipt) send('ocs:saved', {saveId:receipt.saveId, ok:false, error:'Save interrupted. Check Files.'});
+    }
+  }
+
   async function acceptSave(message) {
+    const serial = /^save-([1-9][0-9]*)$/.exec(message.saveId);
+    const number = serial ? Number(serial[1]) : 0;
+    if (!Number.isSafeInteger(number) || number <= lastSaveId) return;
+    lastSaveId = number;
+    if (capture || lateSave) {
+      if (capture && !capture.received && number === capture.next && capture.tab === message.tabId) {
+        capture.received = true;
+        capture.waiting.resolve(message);
+      } else {
+        lateSave = false;
+        capture?.waiting.reject(Error('The requested drawing changed.'));
+        send('ocs:saved', {saveId:message.saveId, ok:false, error:'Recheck the drawing before saving.'});
+      }
+      return;
+    }
     if (writing || typeof message.saveId !== 'string') return;
     writing = true;
     let name;
@@ -208,12 +341,15 @@ export function mount(host) {
       report(error.message);
     } finally {
       writing = false;
-      if (!signal.aborted) frame.focus();
+      focusDrawing();
     }
     if (name) {
       send('ocs:saved', {saveId: message.saveId, ok: true, name});
       report('Saved ' + name + ' in Files.');
-      try { bindActive(); } catch (error) { report(error.message); }
+      try {
+        bindActive();
+        announceSave(tabs.get(message.tabId));
+      } catch (error) { report(error.message); }
     }
   }
 
@@ -237,7 +373,7 @@ export function mount(host) {
         break;
       case 'ocs:loaded':
         if (opening && opening.requestId === data.requestId && tabId.test(data.tabId)) {
-          tabs.set(data.tabId, {path: opening.path, sha256: opening.sha256});
+          tabs.set(data.tabId, {path:opening.path, sha256:opening.sha256, acceptedRevision:opening.acceptedRevision});
           opening = null;
           activeTab = data.tabId;
           updateCommands();
@@ -255,6 +391,7 @@ export function mount(host) {
         void acceptSave(data);
         break;
       case 'ocs:error':
+        capture?.waiting.reject(Error('Save interrupted.'));
         if (typeof data.message === 'string') report(data.message);
         break;
     }
@@ -266,7 +403,7 @@ export function mount(host) {
   const timer = setTimeout(() => started.reject(Error('OpenCADStudio did not start.')), 90000);
   started.promise.catch(() => {});
   signal.addEventListener('abort', () => started.reject(signal.reason), {once: true});
-  const busy = () => picking || opening || saving || writing || transferring;
+  const busy = () => picking || opening || saving || writing || transferring || capture;
   function sendCommand(type, fields) {
     if (commands.hidden || busy()) return false;
     try {
@@ -297,6 +434,14 @@ export function mount(host) {
   saveDrawing.addEventListener('click', () => {
     sendCommand('ocs:request-save', {format: tabs.has(activeTab) ? null : 'dxf'});
   }, {signal});
+  saveDXF.addEventListener('click', () => {
+    if (saveDXF.hidden || busy()) return;
+    try {
+      workspace();
+      const previous = tabs.get(activeTab);
+      send('ocs:request-save', {format:previous && extension(previous.path) === '.dxf' ? null : 'dxf'});
+    } catch (error) { report(error.message); }
+  }, {signal});
   window.addEventListener('beforeunload', event => {
     if (!dirty && !busy()) return;
     event.preventDefault();
@@ -313,14 +458,38 @@ export function mount(host) {
       frame.inert = true;
       return () => { frame.inert = false; transferring = false; };
     });
-    frame.src = new URL('./native/index.html?embed=1&workspace=1', import.meta.url).href;
+    const connected = !context.files.temporary && owner === host.w.ownerSub &&
+      typeof host.connectCraft === 'function' && typeof host.claimCraftReview === 'function';
+    if (host.w.opencadstudioNewSettings != null && (!connected || !metric || host.w.launchContext))
+      throw Error('Start a separate signed-in metric drawing.');
+    const editor = new URL('./native/index.html?embed=1&workspace=1', import.meta.url);
+    let modules;
+    if (connected) {
+      modules = await Promise.all([import('./workspace-editor.mjs'), import('./craft-chat.mjs')]);
+      workspace();
+      editor.searchParams.set('automation', '1');
+    }
+    frame.src = editor.href;
     await started.promise;
     workspace();
-    report('OpenCADStudio is ready.');
+    report('Ready. For millimetres, enter INSUNITS and then 4.');
+    if (modules) {
+      const [{connectDrawing}, {bindCraftChat}] = modules;
+      refreshBinding = await connectDrawing({
+        host, context, element, frame, signal, workspace, save:saveReviewed, metric, bindCraftChat,
+        snapshot:() => ({
+          tab:activeTab, file:tabs.get(activeTab), dirty, saving, draft:command.value,
+          pending:!!(picking || opening || writing || transferring || capture),
+        }),
+      });
+      workspace();
+      if (metric) report('New drawing in millimetres.');
+    }
     const launch = host.w.launchContext;
     if (launch) {
       if (launch.storage !== 'account' || launch.owner !== owner) throw Error('Open the drawing from My files.');
-      await open(workspacePath(launch.path), launch.restore ? undefined : launch.sha256);
+      await open(workspacePath(launch.path), launch.restore ? undefined : launch.sha256,
+        launch.restore ? undefined : launch.acceptedRevision);
     }
   })().finally(() => clearTimeout(timer));
   ready.catch(error => report(error.message));
@@ -328,7 +497,7 @@ export function mount(host) {
   return {
     element,
     ready,
-    focus: () => frame.focus(),
+    focus: focusDrawing,
     async requestClose() {
       if (busy()) {
         report('Finish opening or saving the drawing before closing.');

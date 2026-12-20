@@ -6,12 +6,47 @@ import hashlib
 import os
 import re
 import shutil
+from html.parser import HTMLParser
 from pathlib import Path
 
 
 staging = Path(os.environ["TRUNK_STAGING_DIR"])
 index = staging / "index.html"
-markup = index.read_text(encoding="utf-8")
+
+
+def checked_logo(markup):
+    # With filehash=false, Trunk's icon and copy-file jobs write the same
+    # path. The icon job can hash the empty file during the other write.
+    source = (Path(__file__).resolve().parents[1] / "assets/logo.svg").read_bytes()
+    logo = staging / "logo.svg"
+    if not source or logo.is_symlink() or not logo.is_file() or logo.read_bytes() != source:
+        raise SystemExit("Staged logo.svg does not match assets/logo.svg.")
+
+    def tag(data):
+        digest = base64.b64encode(hashlib.sha384(data).digest()).decode("ascii")
+        return f'<link rel="icon" href="./logo.svg" integrity="sha384-{digest}"/>'
+
+    icons = []
+
+    class IconLinks(HTMLParser):
+        def handle_starttag(self, name, attrs):
+            if name == "link" and any(
+                (key == "rel" and "icon" in (value or "").lower().split())
+                or (key == "href" and value == "./logo.svg")
+                for key, value in attrs
+            ):
+                icons.append(self.get_starttag_text())
+
+    parser = IconLinks()
+    parser.feed(markup)
+    parser.close()
+    actual = tag(source)
+    if len(icons) != 1 or icons[0] not in (actual, tag(b"")) or markup.count(icons[0]) != 1:
+        raise SystemExit("Expected one verified local logo.svg icon link.")
+    return markup.replace(icons[0], actual, 1)
+
+
+markup = checked_logo(index.read_text(encoding="utf-8"))
 scripts = re.compile(r"<script\b([^>]*)>(.*?)</script>", re.DOTALL)
 module = ""
 splash = ""

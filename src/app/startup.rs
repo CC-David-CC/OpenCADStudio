@@ -97,6 +97,10 @@ impl OpenCADStudio {
             return;
         }
         self.gpu_status = status;
+        self.announce_gpu_status(crate::io::host_bridge::is_workspace_mode());
+    }
+
+    fn announce_gpu_status(&mut self, workspace: bool) {
         let Some(identity) = self.gpu_status.identity() else {
             return;
         };
@@ -104,6 +108,11 @@ impl OpenCADStudio {
             GpuStatus::Software(adapter) => {
                 self.command_line
                     .push_warning(&software_rasterizer_warning(adapter));
+                // The workspace canvas is usable. Keep the command warning
+                // and the status pill that opens details without blocking it.
+                if workspace {
+                    return;
+                }
             }
             GpuStatus::NoRenderer => {
                 crate::scene::pipeline::report_gpu_line(
@@ -194,6 +203,42 @@ mod tests {
         // Every platform has a hint, and it is a sentence, not a missing key.
         let hint = gpu_platform_hint();
         assert!(hint.len() > 20 && !hint.contains("hint-"), "{hint}");
+    }
+
+    #[test]
+    fn workspace_software_warning_keeps_the_log_and_manual_details() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.gpu_status = GpuStatus::Software(GpuAdapter {
+            name: "SwiftShader".to_string(),
+            backend: wgpu::Backend::Gl,
+            device_type: wgpu::DeviceType::Cpu,
+        });
+        app.announce_gpu_status(true);
+        assert!(app
+            .command_line
+            .history_plain_text()
+            .contains("SwiftShader"));
+        assert!(app.gpu_status.is_degraded());
+        assert!(!app.pending_startup_modals.contains(&ModalKind::GpuWarning));
+        assert!(!app.dialog_open(ModalKind::GpuWarning));
+        let _ = app.update_inner(Message::GpuWarningOpen);
+        assert!(app.dialog_open(ModalKind::GpuWarning));
+        assert!(app.gpu_warning_silenced.is_empty());
+    }
+
+    #[test]
+    fn standalone_software_and_workspace_missing_renderer_still_warn() {
+        let software = GpuStatus::Software(GpuAdapter {
+            name: "SwiftShader".to_string(),
+            backend: wgpu::Backend::Gl,
+            device_type: wgpu::DeviceType::Cpu,
+        });
+        for (workspace, status) in [(false, software), (true, GpuStatus::NoRenderer)] {
+            let mut app = OpenCADStudio::new_for_test();
+            app.gpu_status = status;
+            app.announce_gpu_status(workspace);
+            assert!(app.pending_startup_modals.contains(&ModalKind::GpuWarning));
+        }
     }
 
     #[test]

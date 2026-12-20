@@ -1,5 +1,8 @@
 //! OpenCADStudio-style command line — bottom panel with input and history
 
+#[cfg(any(target_arch = "wasm32", test))]
+mod workspace_input;
+
 use iced::time::Instant;
 
 use crate::app::Message;
@@ -1351,6 +1354,8 @@ impl CommandLine {
             .on_press(Message::CommandHistoryToggle)
             .style(button::text)
             .padding(LIST_PAD);
+        #[cfg(target_arch = "wasm32")]
+        let input = workspace_input::workspace_input(input);
         let input_with_history = stack![
             input,
             container(dropdown_btn)

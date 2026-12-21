@@ -89,7 +89,7 @@ The project is under active development. Keep backups of important production dr
 
 ## Desktop or web
 
-[OpenCADStudio in WebOS with browser QCodex 0.179](docs/browser-qcodex-179.md) covers measured DXF drawings, touch controls and the five browser operations in review.
+[OpenCADStudio in WebOS with browser QCodex 0.179](docs/browser-qcodex-179.md) covers the five browser tools, measured DXF drawings and reopening the right file.
 
 Use the [web app](https://www.opencadstudio.com) for immediate access with no installation. Drawings are selected through the browser and saved as local downloads.
 
